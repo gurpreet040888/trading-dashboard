@@ -212,6 +212,7 @@ tr:last-child td{
   <a href="#" class="sub-nav-item" id="tabBtnRd" onclick="showTab('rd');return false;">Recurring Deposit</a>
   <a href="#" class="sub-nav-item" id="tabBtnRet" onclick="showTab('retirement');return false;">Retirement</a>
   <a href="#" class="sub-nav-item" id="tabBtnLoan" onclick="showTab('loan');return false;">Loan vs Investment</a>
+  <a href="#hra" class="sub-nav-item" id="tabBtnHra" onclick="showTab('hra');return false;">HRA</a>
 </nav>
 
 <h1>🧮 Calculators</h1>
@@ -420,6 +421,26 @@ tr:last-child td{
 
 </div>
 
+<div class="calc-panel" id="panelHra">
+  <div class="layout">
+    <div class="card">
+      <div class="field">
+        <label for="hraBasic">Monthly basic salary (₹)</label>
+        <input type="number" id="hraBasic" min="0" step="any" value="100000" oninput="calcHRA()">
+      </div>
+      <div class="field">
+        <label for="hraRent">Monthly rent paid (₹)</label>
+        <input type="number" id="hraRent" min="0" step="any" value="40000" oninput="calcHRA()">
+      </div>
+    </div>
+    <div>
+      <div class="summary-grid" id="hraSummary" aria-live="polite"></div>
+      <div class="note">Old tax regime only. HRA received and the metro exemption limit are both 50% of basic salary. Exempt HRA is the rent above 10% of basic salary, capped at that limit.</div>
+      <div class="note">Annual figures assume 12 identical months. Tax benefit assumes the full exemption falls in the 30% slab and excludes cess and surcharge.</div>
+    </div>
+  </div>
+</div>
+
 <script>
 
 function fmt(n){
@@ -431,10 +452,12 @@ function showTab(tab){
     document.getElementById('panelRd').classList.toggle('active', tab==='rd');
     document.getElementById('panelRetirement').classList.toggle('active', tab==='retirement');
     document.getElementById('panelLoan').classList.toggle('active', tab==='loan');
+    document.getElementById('panelHra').classList.toggle('active', tab==='hra');
 
     document.getElementById('tabBtnRd').classList.toggle('active', tab==='rd');
     document.getElementById('tabBtnRet').classList.toggle('active', tab==='retirement');
     document.getElementById('tabBtnLoan').classList.toggle('active', tab==='loan');
+    document.getElementById('tabBtnHra').classList.toggle('active', tab==='hra');
 
     if(tab==='rd'){
         location.hash = 'rd';
@@ -442,10 +465,33 @@ function showTab(tab){
     }else if(tab==='retirement'){
         location.hash = 'retirement';
         calcRetirement();
+    }else if(tab==='hra'){
+        location.hash = 'hra';
+        calcHRA();
     }else{
         location.hash = 'loan';
         calcLoan();
     }
+}
+
+function calcHRA(){
+    const basic = document.getElementById('hraBasic').valueAsNumber;
+    const rent = document.getElementById('hraRent').valueAsNumber;
+    const summary = document.getElementById('hraSummary');
+    if(!(basic >= 0 && rent >= 0)){
+        summary.textContent = 'Enter a salary and rent of zero or more.';
+        return;
+    }
+    const exempt = Math.min(basic * 0.5, Math.max(0, rent - basic * 0.1));
+    summary.innerHTML = [
+        ['Exempted HRA', exempt],
+        ['Tax benefit at 30%', exempt * 0.3]
+    ].map(([label, amount]) => `
+        <div class="summary-card good">
+            <div class="label">${label} per month</div>
+            <div class="value">${fmt(amount)}</div>
+            <div class="note">${fmt(amount * 12)} per year</div>
+        </div>`).join('');
 }
 
 function calcRD(){
@@ -808,7 +854,7 @@ function renderLoanTable(){
 
 // init
 const initHash = location.hash.replace('#','');
-const startTab = (initHash === 'retirement' || initHash === 'loan') ? initHash : 'rd';
+const startTab = ['retirement', 'loan', 'hra'].includes(initHash) ? initHash : 'rd';
 showTab(startTab);
 
 </script>
