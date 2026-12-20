@@ -192,6 +192,23 @@ tr:last-child td{
     margin-top:10px;
 }
 
+#panelBooklet .field { margin-bottom:12px; }
+#panelBooklet textarea {
+    width:100%; box-sizing:border-box; resize:vertical; padding:10px;
+    font:14px/1.5 monospace; border:1px solid #d7dbe2; border-radius:6px;
+    overflow-wrap:anywhere;
+}
+#panelBooklet button {
+    background:#3b6ea5; color:white; border:0; border-radius:5px;
+    padding:6px 12px; cursor:pointer;
+}
+#panelBooklet button:disabled { opacity:.5; cursor:default; }
+.pass-heading { display:flex; align-items:center; justify-content:space-between; margin:12px 0 6px; }
+.reload-note { background:#fff5dc; padding:12px; border-radius:6px; margin:12px 0; line-height:1.5; }
+@media(max-width:700px){
+    #panelBooklet .layout { grid-template-columns:1fr; }
+    #calcSubNav { flex-wrap:wrap; }
+}
 </style>
 </head>
 
@@ -213,6 +230,7 @@ tr:last-child td{
   <a href="#" class="sub-nav-item" id="tabBtnRet" onclick="showTab('retirement');return false;">Retirement</a>
   <a href="#" class="sub-nav-item" id="tabBtnLoan" onclick="showTab('loan');return false;">Loan vs Investment</a>
   <a href="#hra" class="sub-nav-item" id="tabBtnHra" onclick="showTab('hra');return false;">HRA</a>
+  <a href="#booklet" class="sub-nav-item" id="tabBtnBooklet" onclick="showTab('booklet');return false;">Booklet</a>
 </nav>
 
 <h1>🧮 Calculators</h1>
@@ -441,6 +459,43 @@ tr:last-child td{
   </div>
 </div>
 
+<div class="calc-panel" id="panelBooklet">
+  <div class="layout">
+    <div class="card" oninput="calcBooklet()">
+      <div class="field">
+        <label for="bookStart">Start page</label>
+        <input type="number" id="bookStart" min="1" value="1">
+      </div>
+      <div class="field">
+        <label for="bookEnd">End page (inclusive)</label>
+        <input type="number" id="bookEnd" min="1" value="16">
+      </div>
+      <div class="field" id="blankField" hidden>
+        <label for="blankPage">Blank PDF page number outside this range</label>
+        <input type="number" id="blankPage" min="1">
+      </div>
+      <div class="note">Use PDF page positions. Print single-sided in landscape with 2 pages per sheet, left to right. Turn off booklet mode and reverse order.</div>
+    </div>
+    <div class="card">
+      <strong id="bookCount" aria-live="polite"></strong>
+      <div id="blankHelp" class="note"></div>
+      <div class="pass-heading">
+        <label for="frontPages">1 · Print fronts</label>
+        <button onclick="copyPass(this, 'frontPages')">Copy fronts</button>
+      </div>
+      <textarea id="frontPages" rows="2" readonly></textarea>
+      <div class="reload-note"><strong>Stop and reload the stack.</strong> On the HP LaserJet 1020 Plus, place the printed side down, blank side up, bottom edge first. Make sure the first sheet printed feeds first.</div>
+      <div class="pass-heading">
+        <label for="backPages">2 · Print backs</label>
+        <button onclick="copyPass(this, 'backPages')">Copy backs</button>
+      </div>
+      <textarea id="backPages" rows="2" readonly></textarea>
+      <div id="copyStatus" class="note" role="status"></div>
+      <div class="note">Check the print preview before each pass. Some PDF viewers sort page numbers or remove duplicates. After printing, nest the sheets with the first sheet outside and fold together.</div>
+    </div>
+  </div>
+</div>
+
 <script>
 
 function fmt(n){
@@ -453,11 +508,13 @@ function showTab(tab){
     document.getElementById('panelRetirement').classList.toggle('active', tab==='retirement');
     document.getElementById('panelLoan').classList.toggle('active', tab==='loan');
     document.getElementById('panelHra').classList.toggle('active', tab==='hra');
+    document.getElementById('panelBooklet').classList.toggle('active', tab==='booklet');
 
     document.getElementById('tabBtnRd').classList.toggle('active', tab==='rd');
     document.getElementById('tabBtnRet').classList.toggle('active', tab==='retirement');
     document.getElementById('tabBtnLoan').classList.toggle('active', tab==='loan');
     document.getElementById('tabBtnHra').classList.toggle('active', tab==='hra');
+    document.getElementById('tabBtnBooklet').classList.toggle('active', tab==='booklet');
 
     if(tab==='rd'){
         location.hash = 'rd';
@@ -468,9 +525,56 @@ function showTab(tab){
     }else if(tab==='hra'){
         location.hash = 'hra';
         calcHRA();
+    }else if(tab==='booklet'){
+        location.hash = 'booklet';
+        calcBooklet();
     }else{
         location.hash = 'loan';
         calcLoan();
+    }
+}
+
+function calcBooklet(){
+    const get = id => document.getElementById(id);
+    const start = get('bookStart').valueAsNumber;
+    const end = get('bookEnd').valueAsNumber;
+    const count = end - start + 1;
+    const valid = Number.isSafeInteger(start) && Number.isSafeInteger(end) && start >= 1 && end >= start;
+    const sheets = valid && count <= 100000 ? Math.ceil(count / 4) : 0;
+    const missing = sheets ? sheets * 4 - count : 0;
+    const blank = get('blankPage').valueAsNumber;
+    const hasBlank = Number.isSafeInteger(blank) && blank > 0 && (blank < start || blank > end);
+    get('blankField').hidden = !missing;
+    get('copyStatus').textContent = '';
+    get('bookCount').textContent = !valid ? 'Enter positive whole page numbers with end ≥ start.'
+        : !sheets ? 'Choose up to 100,000 pages at a time.'
+        : `${count} page${count === 1 ? '' : 's'} · ${sheets} sheet${sheets === 1 ? '' : 's'} · 2 passes`;
+    get('blankHelp').textContent = !missing ? '' : hasBlank
+        ? `Using PDF page ${blank} for ${missing} blank position(s). Check that this page is empty.`
+        : `This booklet needs ${missing} blank position(s) at the end. Enter an empty PDF page outside the range to replace BLANK, or select a multiple of four pages.`;
+    const fronts = [], backs = [];
+    const page = offset => offset < count ? start + offset : hasBlank ? blank : 'BLANK';
+    for(let i = 0; i < sheets; i++){
+        const low = 2 * i, high = 4 * sheets - 1 - low;
+        fronts.push(page(high), page(low));
+        backs.push(page(low + 1), page(high - 1));
+    }
+    get('frontPages').value = fronts.join(',');
+    get('backPages').value = backs.join(',');
+    document.querySelectorAll('#panelBooklet button').forEach(button => {
+        button.disabled = !sheets || (missing > 0 && !hasBlank);
+    });
+}
+
+async function copyPass(button, id){
+    const row = document.getElementById(id);
+    const status = document.getElementById('copyStatus');
+    try {
+        await navigator.clipboard.writeText(row.value);
+        status.textContent = button.textContent === 'Copy fronts' ? 'Fronts copied.' : 'Backs copied.';
+    } catch {
+        row.select();
+        status.textContent = 'Press Ctrl+C to copy the selected sequence.';
     }
 }
 
@@ -854,7 +958,7 @@ function renderLoanTable(){
 
 // init
 const initHash = location.hash.replace('#','');
-const startTab = ['retirement', 'loan', 'hra'].includes(initHash) ? initHash : 'rd';
+const startTab = ['retirement', 'loan', 'hra', 'booklet'].includes(initHash) ? initHash : 'rd';
 showTab(startTab);
 
 </script>
